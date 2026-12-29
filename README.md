@@ -1,6 +1,59 @@
 
 # nanoGPT
 
+<a id="learning-lab"></a>
+## 互動學習實驗室
+
+從 Tiny Shakespeare 的一個字元出發，跟著同一段資料看模型如何預測下一字。
+在專案根目錄使用含 torch、numpy、requests、tiktoken 的 Python 環境。
+已有 input.txt 和 train.bin 可略過第一行。首次準備資料或 tiktoken 尚未快取 GPT-2 編碼檔時需要連網。
+
+```sh
+.venv/bin/python data/shakespeare_char/prepare.py
+.venv/bin/python -m lab.build
+```
+
+用瀏覽器打開本機產物 `lab/index.html`，無需伺服器。修改
+[頁面模板](lab/lesson.html) 或 [資料擷取程式](lab/build.py) 後重建。
+第一課的[互動操作](lab/first.js)、[分詞邏輯](lab/tokenizer.js)與[樣式](lab/lesson.css)會一併嵌入 HTML。
+配色與元件原則見 [DESIGN.md](DESIGN.md)。生成後可離線操作，輸入留在頁面內。
+
+### 第一課實驗
+
+1. 選 banana banana，按「重來」再逐字讀。觀察從 b 到 ba 時重新排序對 ID 的影響，再點 a 追蹤重複位置。
+2. 切到「逐輪合併 BPE」。第一輪將 4 組 an 合併，序列由 13 格縮為 9 格，詞表由 4 種增至 5 種。這是以字元為起點的教學變體。
+3. 切到「對照 GPT-2」，同一句依 GPT-2 固定規則切成 3 格。換成中文觀察 UTF-8 位元組邊界。瀏覽器用 tiktoken 匯出的合併排名重建一般文字編碼，對照 [GPT-2 資料準備](data/shakespeare/prepare.py) 的 encode_ordinary。
+
+### 課程索引
+
+| 階段 | 動手觀察 | 對照程式 |
+|---|---|---|
+| 分詞、批次 | 試輸入 Hello 和中文，切換片段確認每格答案向右取一字 | [prepare.py](data/shakespeare_char/prepare.py)、[get_batch](train.py) |
+| 嵌入、注意力、殘差 | 比較 First Ci 的兩個 i，切換注意力頭，核對未來位置被遮住及向量相加 | [GPT、CausalSelfAttention、Block](model.py) |
+| 預測、訓練 | 比較同一位置在第 0、1、5、20 步的正解機率與整批 loss | [GPT.forward](model.py)、[原始訓練流程](train.py) |
+| 生成 | 使用第 20 步模型切換溫度與 Top-K，逐字查看續寫 | [GPT.generate](model.py)、[原始推論入口](sample.py) |
+
+實驗使用 CPU、固定種子和兩段長度為 8 的輸入。從原文重建字元表，對照 train.bin，
+以單層雙頭 GPT 重複訓練同一批資料。頁面使用實算快照，分詞試寫不會改變訓練集。
+注意力由 Q、K 重建並用 V 和模型投影核對，預測機率由瀏覽器從 logits 計算。
+未啟動完整 train.py、寫入 checkpoint 或評估泛化能力。
+
+### 離線檢查
+
+```sh
+.venv/bin/python -m unittest discover -s tests -v
+```
+
+基準測試使用暫存語料與小模型，檢查資料格式、因果性、更新與生成。
+變更教學介面後再重建頁面，按上表操作。若已安裝 Chrome，可額外跑以下檢查，
+預期兩種寬度均輸出 LAB_OK。
+
+```sh
+.venv/bin/python tests/browser_smoke.py '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+```
+
+工作指南見 [AGENTS.md](AGENTS.md)，採用 [repo-agent-runtime 的既有專案指南](https://github.com/spongedan/repo-agent-runtime/blob/main/docs/agent-guides/project.md)。
+
 ![nanoGPT](assets/nanogpt.jpg)
 
 

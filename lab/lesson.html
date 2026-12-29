@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="zh-Hant">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>nanoGPT · 從字元到生成</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f5f5ef;color:#173636;font:16px/1.65 system-ui,sans-serif}
+main{max-width:1060px;margin:auto;padding:32px 4vw}
+header,footer,.row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+header{border-bottom:1px solid #bacac3;padding-bottom:18px}
+strong{font:bold 21px monospace;letter-spacing:-1px}
+small,code,.num{font:13px/1.7 ui-monospace,monospace;color:#486565}
+h1{font-size:clamp(24px,4vw,36px);margin:10px 0;letter-spacing:-1px}
+p{margin:10px 0 18px}button,input,select{font:inherit;color:inherit;background:white;border:1px solid #c6d5cd;border-radius:9px;padding:7px 13px;max-width:100%}
+input[type=range]{accent-color:#02796f;vertical-align:middle;padding:0}
+button,select{cursor:pointer}button:hover{border-color:#087b72}button:disabled{opacity:.45;cursor:default}
+nav{display:flex;gap:5px;flex-wrap:wrap;margin:24px 0}
+nav button{flex:1;white-space:nowrap;font-size:14px}
+.on{background:#075952;color:white;border-color:#075952}
+section{background:white;padding:clamp(14px,3vw,28px);border-radius:18px;border:1px solid #d6dfd8}
+.grid{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:4px;margin:9px 0}
+.cell,.grid button{padding:7px 0;text-align:center;border-radius:6px;font:clamp(10px,1.7vw,16px)/1.7 monospace}
+.grid button b{font-size:19px}.warm{background:#ffe0ad;color:#673900}
+aside{border-left:4px solid #eb9d43;padding:10px 16px;background:#fff6e8;margin:18px 0}
+footer{margin-top:22px}.tokens{display:flex;gap:5px;flex-wrap:wrap;margin:14px 0}
+.tokens b{background:#e3f2ec;border-radius:8px;padding:6px 12px;font:17px/1.5 monospace;text-align:center}
+.output{white-space:pre-wrap;overflow-wrap:anywhere;background:#123939;color:white;border-radius:10px;padding:20px;font:21px/1.7 monospace}
+mark{background:#ffd79a;color:#422f19}
+.bar{height:14px;background:#16887a;border-radius:4px}
+.track{display:grid;grid-template-columns:70px 1fr 82px;align-items:center;gap:8px;margin:7px 0;font:14px monospace}
+hr{border:0;border-top:1px solid #dce5df;margin:22px 0}
+@media(max-width:540px){main{padding:16px 3vw}nav button{flex:1 0 22%;padding:6px 2px}.grid{gap:2px}small{font-size:11px}}
+/*lesson.css*/
+</style>
+<main>
+<header><strong>nanoGPT <span>／學習實驗室</span></strong><small>TINY SHAKESPEARE　/　學習讀本</small></header>
+<nav id="nav"></nav>
+<div class="row" id="settings"></div>
+<div class="cover"><div><small>LESSON　01　／　TOKENIZATION</small><h1 id="heading"></h1><div>從一段文字出發，看字元如何變成模型讀得懂的數字。</div></div>
+<svg viewBox="0 0 420 140" aria-hidden="true">
+<defs>
+<pattern id="lines" width="5" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(30)"><rect width="2" height="6" fill="var(--ink)"/></pattern>
+<clipPath id="hills"><path d="M0 140 Q84 44 179 106 T420 64 V140Z"/></clipPath>
+</defs>
+<circle fill="var(--red)" cx="253" cy="70" r="62"/>
+<path fill="var(--gold)" d="M55 140L178 41 296 140"/>
+<path fill="var(--pale)" d="M124 85L178 41 224 80 184 64 171 74 165 61Z"/>
+<path fill="var(--ink)" d="M132 140Q190 99 257 91T420 12V140Z"/>
+<path fill="var(--pale)" d="M0 140 Q84 44 179 106 T420 64 V140Z"/>
+<rect width="420" height="140" clip-path="url(#hills)" fill="url(#lines)"/>
+<path fill="var(--ink)" d="M56 140Q145 85 226 126T420 95V140"/>
+<g fill="none" stroke="var(--ink)" stroke-width="2"><path d="M65 33q10 -2 16 7q7 -12 17 -11M107 15q7 0 11 5q5 -7 11 -7"/></g>
+<path stroke="var(--paper)" stroke-width="4" d="M286 45h70m-51 9h72M10 76h92"/>
+</svg></div>
+<section id="panel"></section>
+<footer><button id="prev">← 上一步</button><small id="src"></small><button class="on" id="next">下一步 →</button></footer>
+<p><small>本機實驗 · CPU 實算快照 · 隨機初始化，固定兩段各 8 字元反覆訓練。只用來觀察學習過程，無法評估泛化能力。</small></p>
+</main>
+<script>
+const data=/*DATA*/null;
+const $=id=>document.getElementById(id);
+const {chars,windows:rows,frames,samples}=data;
+const labels=['分詞','批次','嵌入','注意力','殘差','預測','訓練','生成'];
+const titles=['分詞與詞彙表','把答案往前移一格','同一個字，在不同位置有何不同？','每個位置能看到哪些字？','保留輸入，再加上兩次更新','下一個字有多大機會猜對？','調整權重，觀察誤差','讓模型接著寫'];
+const source=['prepare.py · encode','train.py · get_batch','model.py · GPT.forward','model.py · CausalSelfAttention','model.py · Block','model.py · lm_head','train.py · AdamW','model.py · GPT.generate'];
+let stage=0,batch=0,pos=4,frame=0,headIndex=0,temp='1',topK=5,count=1;
+const esc=s=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+const symbol=i=>({' ':'␣','\n':'↵'}[chars[i]]??esc(chars[i]));
+const decode=ids=>ids.map(i=>chars[i]).join('');
+const button=(label,action,on)=>`<button class="${on?'on':''}" aria-pressed="${!!on}" onclick="${action};render()">${label}</button>`;
+const grid=items=>'<div class="grid">'+items.join('')+'</div>';
+const hint=s=>'<aside>'+s+'</aside>';
+const pct=x=>(100*x).toFixed(2)+'%';
+const vector=(name,values)=>name+grid(values.map(v=>`<div class="cell" style="background:rgba(${v<0?'218,82,93':'42,106,94'},${.08+Math.min(.5,Math.abs(v)*3)})">${v.toFixed(3)}</div>`));
+const bar=(name,value,label)=>`<div class="track"><span>${name}</span><div><div class="bar" style="width:${100*value}%"></div></div><span>${label}</span></div>`;
+/*tokenizer.js*/
+/*first.js*/
+function render(){
+ const r=rows[batch], x=r.slice(0,8), y=r.slice(1), f=frames[frame];
+ $('nav').innerHTML=labels.map((s,i)=>button('0'+(i+1)+' '+s,'stage='+i,stage===i)).join('');
+ $('heading').textContent=titles[stage];
+ $('prev').disabled=stage===0;
+ $('next').textContent=stage===7?'回到分詞 ↺':'下一步 →';
+ $('src').textContent=source[stage];
+ $('settings').innerHTML='<div>片段 '+rows.map((a,i)=>button(esc(decode(a.slice(0,8))),'batch='+i,batch===i)).join(' ')+'</div>'+
+ (stage>=2&&stage<=6?'<div>更新次數 '+frames.map((a,i)=>button(a.step,'frame='+i,frame===i)).join(' ')+'</div>':'');
+ const strip=grid(x.map((id,i)=>button('<b>'+symbol(id)+'</b><br>'+id,'pos='+i,i===pos)));
+ let body=stage>0&&stage<7?'<small>X · 點選字元查看位置 t = '+pos+'　␣ 代表空格</small>'+strip:'';
+ const target=y[pos], logits=f.logits[batch][pos];
+ const exp=logits.map(z=>Math.exp(z-Math.max(...logits))),sum=exp.reduce((a,b)=>a+b);
+ const p=exp.map(z=>z/sum),rank=p.map((_,i)=>i).sort((a,b)=>p[b]-p[a]);
+ switch(stage){
+ case 0:
+ body=firstLesson();
+ break;
+ case 1:
+ body+='Y · 每個位置的正解'+grid(y.map((id,i)=>'<div class="cell '+(i===pos?'warm':'')+'">'+symbol(id)+'<br>'+id+'</div>'))+
+ hint('看過「'+esc(decode(x.slice(0,pos+1)))+'」後，應預測「'+symbol(target)+'」。')+
+ 'X、Y 形狀都是 [2, 8]。兩個片段組成一批，每段取 9 個連續字元，前 8 個當 X，後 8 個當 Y。這裡固定起點 0 和 15，原版訓練會隨機抽取。';
+ break;
+ case 2:
+ body+='<hr>'+vector('字元向量 · wte['+x[pos]+']',f.token[batch][pos])+vector('位置向量 · wpe['+pos+']',f.position[pos])+vector('逐項相加 · X [2, 8, 8]',f.start[batch][pos])+hint('綠色為正，紅色為負。選 First Ci 的兩個 i，觀察哪一列完全相同。');
+ break;
+ case 3:
+ body+='<p>選擇注意力頭 '+[0,1].map(i=>button(i+1,'headIndex='+i,headIndex===i)).join(' ')+'</p>每列代表查詢位置，每欄代表被讀取的位置。數值為百分比。';
+ body+=grid(x.map((id,i)=>'<b class="cell">'+i+' '+symbol(id)+'</b>'));
+ body+=f.weights[batch][headIndex].map((row,i)=>grid(row.map((w,j)=>`<button class="cell" style="background:${j>i?'#eff1ee':'rgba(42,106,94,'+(.08+w*.44)+')'};border-color:${i===pos?'#075952':'transparent'}" onclick="pos=${i};render()">${j>i?'×':(w*100).toFixed(1)}</button>`))).join('');
+ body+=hint('第 '+pos+' 列只能讀位置 0 到 '+pos+'。× 代表未來資訊。每列加總約 100%。')+'用實際 Q、K 重建 softmax(QKᵀ / √4 + mask)，再用 V 驗證結果與模型輸出一致。';
+ break;
+ case 4:
+ body+='<hr>'+vector('原始輸入 X',f.start[batch][pos])+vector('＋ Attention(LayerNorm(X))',f.attention[batch][pos])+vector('＋ MLP（對第一次相加的結果做 LayerNorm 後輸入）',f.mlp[batch][pos])+vector('＝ Block 輸出 [2, 8, 8]',f.end[batch][pos])+hint('逐欄相加試試看。殘差連接保留原值，讓每個子層學習要補上的部分。顯示值經四捨五入。');
+ break;
+ case 5:
+ body+='<p>最後一次 LayerNorm 和線性投影產生 '+chars.length+' 個分數。瀏覽器用 softmax 換算機率，以下列出前五名。</p>'+rank.slice(0,5).map(i=>bar(symbol(i),p[i],pct(p[i]))).join('')+hint('正解 '+symbol(target)+' 排第 '+(rank.indexOf(target)+1)+'，機率 '+pct(p[target])+'。這一格的 loss = −ln(p) = '+(-Math.log(p[target])).toFixed(4)+'。');
+ break;
+ case 6:
+ body+='<p>每一步先計算 16 個位置的平均交叉熵，再反向傳播，用 AdamW 更新權重。切換上方更新次數，比較同一位置的預測。</p>'+frames.map(a=>bar((a===f?'▶ ':'')+a.step+' 步',a.loss/Math.max(...frames.map(z=>z.loss)),a.loss.toFixed(4))).join('')+hint('目前平均 loss 為 '+f.loss.toFixed(4)+'。選定位置的正解 '+symbol(target)+' 機率為 '+pct(p[target])+'。')+'固定同一批資料，學習率 0.02。這些是預先計算的訓練結果，切換畫面不會修改模型。';
+ break;
+ case 7:{
+ const ids=samples[temp+'/'+topK][batch].slice(0,count);
+ body='<p>使用第 20 步的模型，每次從最近 8 個字預測下一字。固定亂數種子 123，顯示 GPT.generate 的實際輸出。</p>'+
+ '<div class="row"><div>溫度 '+['0.5','1','1.5'].map(t=>button(t,'temp='+t,+temp===+t)).join(' ')+'</div><div>Top-K '+[1,5,chars.length].map(k=>button(k,'topK='+k,topK===k)).join(' ')+'</div></div>'+
+ '<pre class="output">'+esc(decode(x))+'<mark>'+esc(decode(ids))+'</mark></pre>'+
+ '<div class="row"><label>新增 '+count+' 字 <input type="range" min="0" max="24" value="'+count+'" onchange="count=+this.value;render()"></label>'+button('再生成一字','count=Math.min(24,count+1)')+button('重設','count=0')+'</div>'+
+ hint('黃色是續寫。Top-K = 1 時只保留最高分，試著改變溫度，再與 Top-K = 5 比較。');
+ break;
+ }}
+ $('panel').innerHTML=body;
+ document.body.classList.toggle('first',stage===0);
+ if(stage===0) mountFirst();
+}
+$('prev').onclick=()=>{stage--;render()};
+$('next').onclick=()=>{stage=(stage+1)%8;render()};
+render();
+</script>
+</html>
